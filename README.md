@@ -1,4 +1,3 @@
-کانال یوتوب : [https://www.youtube.com/@X4GHUB](https://www.youtube.com/@X4GHUB)
 
 # 🚀 X4G
 
@@ -101,4 +100,4 @@
 
 ---
 
-X4G · پشتیبانی: [@Farajian2004f](https://t.me/Farajian2004f)
+
