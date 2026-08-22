@@ -430,6 +430,104 @@ async def health():
     return {"status": "ok", "connections": len(connections), "uptime": uptime()}
 
 # ── Subscription (single link) ────────────────────────────────────────────────
+def _is_browser_request(request: Request) -> bool:
+    """
+    تشخیص میده که درخواست از مرورگر اومده یا از یه کلاینت VPN (v2rayNG، NekoBox،
+    Streisand، Clash و...). این یه تشخیص بر اساس User-Agent هست، صد در صد قطعی
+    نیست ولی برای اکثر کلاینت‌های رایج درست کار می‌کنه.
+    """
+    ua = (request.headers.get("user-agent") or "").lower()
+    if not ua:
+        return False
+    client_hints = (
+        "v2ray", "nekobox", "neko", "clash", "streisand", "shadowrocket",
+        "hiddify", "sing-box", "singbox", "karing", "v2box", "nekoray",
+        "flclash", "loon", "quantumult", "surge", "stash", "husi", "invisiman",
+    )
+    if any(h in ua for h in client_hints):
+        return False
+    browser_hints = ("mozilla", "chrome", "safari", "firefox", "edge", "opera", "webkit")
+    return any(h in ua for h in browser_hints)
+
+
+def _status_page_html(uid: str, link: dict, host: str) -> str:
+    data = _link_status_payload(uid, link, host)
+    unlimited = data["limit_bytes"] <= 0
+    percent = data["percent_used"] or 0
+    r, circumf = 54, 2 * 3.14159265 * 54
+    ring_p = 8 if unlimited else max(0, min(100, percent))
+    offset = circumf - (ring_p / 100) * circumf
+    status_ok = data["allowed"]
+    status_label = "فعال و در حال کار ✅" if status_ok else "غیرفعال یا منقضی‌شده ⛔️"
+    badge_class = "ok" if status_ok else "warn"
+    badge_text = "فعال" if status_ok else "غیرفعال"
+    days_html = str(data["days_left"]) if data["days_left"] is not None else "∞"
+
+    return f"""<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>وضعیت سرویس — {data['label']}</title>
+<style>
+  :root {{ --bg:#0f1115; --text:#f2f2f2; --hint:#8a8f98; --accent:#6c5ce7; --card:#1a1d24; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; padding:20px; background:var(--bg); color:var(--text);
+         font-family:-apple-system,"Segoe UI",Tahoma,sans-serif; max-width:420px; margin:0 auto; }}
+  .title {{ font-size:20px; font-weight:700; margin:16px 0 4px; }}
+  .subtitle {{ color:var(--hint); font-size:13px; margin-bottom:20px; }}
+  .card {{ background:var(--card); border-radius:16px; padding:20px; margin-bottom:14px;
+          box-shadow:0 2px 10px rgba(0,0,0,.25); }}
+  .ring-wrap {{ display:flex; justify-content:center; margin:10px 0 20px; }}
+  svg {{ transform:rotate(-90deg); }}
+  .ring-bg {{ fill:none; stroke:rgba(255,255,255,.08); stroke-width:12; }}
+  .ring-fg {{ fill:none; stroke:var(--accent); stroke-width:12; stroke-linecap:round; }}
+  .ring-center {{ text-anchor:middle; }}
+  .ring-percent {{ font-size:26px; font-weight:800; fill:var(--text); transform:rotate(90deg); }}
+  .row {{ display:flex; justify-content:space-between; padding:10px 0;
+         border-bottom:1px solid rgba(255,255,255,.06); font-size:14px; }}
+  .row:last-child {{ border-bottom:none; }}
+  .row .label {{ color:var(--hint); }}
+  .row .value {{ font-weight:600; }}
+  .badge {{ display:inline-block; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:700; }}
+  .badge.ok {{ background:rgba(46,204,113,.15); color:#2ecc71; }}
+  .badge.warn {{ background:rgba(231,76,60,.15); color:#e74c3c; }}
+  .days-big {{ font-size:40px; font-weight:800; text-align:center; margin:6px 0 2px; }}
+  .days-label {{ text-align:center; color:var(--hint); font-size:13px; margin-bottom:10px; }}
+  .hint-box {{ font-size:12px; color:var(--hint); text-align:center; margin-top:10px; line-height:1.8; }}
+</style>
+</head>
+<body>
+  <div class="title">{data['label']}</div>
+  <div class="subtitle">{status_label}</div>
+
+  <div class="card">
+    <div class="ring-wrap">
+      <svg width="140" height="140" viewBox="0 0 140 140">
+        <circle class="ring-bg" cx="70" cy="70" r="{r}"></circle>
+        <circle class="ring-fg" cx="70" cy="70" r="{r}"
+          stroke-dasharray="{circumf:.2f}" stroke-dashoffset="{offset:.2f}"></circle>
+        <text x="70" y="70" class="ring-center ring-percent">{'∞' if unlimited else f'{percent}%'}</text>
+      </svg>
+    </div>
+    <div class="row"><span class="label">حجم مصرف‌شده</span><span class="value">{data['used_fmt']}</span></div>
+    <div class="row"><span class="label">حجم باقی‌مانده</span><span class="value">{data['remaining_fmt']}</span></div>
+    <div class="row"><span class="label">سقف مصرف</span><span class="value">{data['limit_fmt']}</span></div>
+  </div>
+
+  <div class="card">
+    <div class="days-big">{days_html}</div>
+    <div class="days-label">روز تا پایان اعتبار</div>
+    <div class="row"><span class="label">وضعیت</span><span class="badge {badge_class}">{badge_text}</span></div>
+    <div class="row"><span class="label">تعداد کاربر مجاز</span><span class="value">{data['ip_limit'] or 'نامحدود'}</span></div>
+    <div class="row"><span class="label">کاربران متصل هم‌اکنون</span><span class="value">{data['connected_ips']}</span></div>
+  </div>
+
+  <div class="hint-box">این لینک هم صفحه‌ی وضعیت و هم کانفیگ اتصالته؛<br>همینو مستقیم توی کلاینت VPN وارد کن.</div>
+</body>
+</html>"""
+
+
 @app.get("/sub/{uuid}")
 async def subscription_single(uuid: str, request: Request):
     import base64
@@ -438,6 +536,10 @@ async def subscription_single(uuid: str, request: Request):
     if not link or not is_link_allowed(link):
         raise HTTPException(status_code=404, detail="not found or inactive")
     host = get_host(request)
+
+    if _is_browser_request(request):
+        return HTMLResponse(content=_status_page_html(uuid, link, host))
+
     vless = vless_link_for_link(link, uuid, host)
     content = base64.b64encode(vless.encode()).decode()
     return Response(content=content, media_type="text/plain",
