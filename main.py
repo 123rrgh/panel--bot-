@@ -189,20 +189,39 @@ async def require_auth(request: Request):
         raise HTTPException(status_code=401, detail="unauthorized")
     return token
 
-# ── Bot API auth (separate from admin dashboard) ─────────────────────────────
-# کلید API مخصوص ربات تلگرام. باید توی Environment Variables ریلوی مقدار
-# BOT_API_KEY رو ست کنی (یه رشته‌ی طولانی و تصادفی). اگه ست نکنی، سرور با یه
-# مقدار تصادفی بالا میاد و لاگش می‌کنه (فقط برای جلوگیری از دسترسی باز).
-BOT_API_KEY = os.environ.get("BOT_API_KEY")
-if not BOT_API_KEY:
-    BOT_API_KEY = secrets.token_urlsafe(32)
-    logger.warning(f"BOT_API_KEY تنظیم نشده بود، یک مقدار موقت تولید شد: {BOT_API_KEY}")
+# ── Bot API-Key auth (برای ربات‌های خارجی مثل ربات Node.js) ────────────────────
+# این احراز هویت کاملاً جدا از سیستم سشن/پسورد پنل وبه و جایگزینش نمی‌شه.
+BOT_API_KEY = os.environ.get("X4G_BOT_API_KEY", "").strip()
 
-async def require_bot_auth(request: Request):
-    key = request.headers.get("x-api-key")
-    if not key or not secrets.compare_digest(key, BOT_API_KEY):
-        raise HTTPException(status_code=401, detail="invalid api key")
+async def require_bot_api_key(request: Request):
+    key = request.headers.get("X-API-Key") or request.headers.get("x-api-key")
+    if not BOT_API_KEY or not key or key != BOT_API_KEY:
+        raise HTTPException(status_code=401, detail="unauthorized")
     return True
+
+async def require_session_or_bot_key(request: Request):
+    """برای endpoint هایی که هم پنل وب (سشن) و هم ربات خارجی (API Key) باید بتونن صداشون کنن."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if await is_valid_session(token):
+        return "session"
+    key = request.headers.get("X-API-Key") or request.headers.get("x-api-key")
+    if BOT_API_KEY and key == BOT_API_KEY:
+        return "bot"
+    raise HTTPException(status_code=401, detail="unauthorized")
+
+def bot_config_view(uid: str, link: dict, host: str) -> dict:
+    """فرمت خروجی سازگار با ربات Node.js برای کانفیگ‌ها."""
+    return {
+        "uuid": uid,
+        "label": link.get("label", ""),
+        "vless_link": vless_link_for_link(link, uid, host),
+        "sub_url": f"https://{host}/sub/{uid}",
+        "expires_at": link.get("expires_at"),
+        "active": bool(is_link_allowed(link)),
+        "used_bytes": link.get("used_bytes", 0),
+        "limit_bytes": link.get("limit_bytes", 0),
+        "ip_limit": link.get("ip_limit", 0),
+    }
 
 # ── Startup / Shutdown ────────────────────────────────────────────────────────
 @app.on_event("startup")
@@ -430,104 +449,6 @@ async def health():
     return {"status": "ok", "connections": len(connections), "uptime": uptime()}
 
 # ── Subscription (single link) ────────────────────────────────────────────────
-def _is_browser_request(request: Request) -> bool:
-    """
-    تشخیص میده که درخواست از مرورگر اومده یا از یه کلاینت VPN (v2rayNG، NekoBox،
-    Streisand، Clash و...). این یه تشخیص بر اساس User-Agent هست، صد در صد قطعی
-    نیست ولی برای اکثر کلاینت‌های رایج درست کار می‌کنه.
-    """
-    ua = (request.headers.get("user-agent") or "").lower()
-    if not ua:
-        return False
-    client_hints = (
-        "v2ray", "nekobox", "neko", "clash", "streisand", "shadowrocket",
-        "hiddify", "sing-box", "singbox", "karing", "v2box", "nekoray",
-        "flclash", "loon", "quantumult", "surge", "stash", "husi", "invisiman",
-    )
-    if any(h in ua for h in client_hints):
-        return False
-    browser_hints = ("mozilla", "chrome", "safari", "firefox", "edge", "opera", "webkit")
-    return any(h in ua for h in browser_hints)
-
-
-def _status_page_html(uid: str, link: dict, host: str) -> str:
-    data = _link_status_payload(uid, link, host)
-    unlimited = data["limit_bytes"] <= 0
-    percent = data["percent_used"] or 0
-    r, circumf = 54, 2 * 3.14159265 * 54
-    ring_p = 8 if unlimited else max(0, min(100, percent))
-    offset = circumf - (ring_p / 100) * circumf
-    status_ok = data["allowed"]
-    status_label = "فعال و در حال کار ✅" if status_ok else "غیرفعال یا منقضی‌شده ⛔️"
-    badge_class = "ok" if status_ok else "warn"
-    badge_text = "فعال" if status_ok else "غیرفعال"
-    days_html = str(data["days_left"]) if data["days_left"] is not None else "∞"
-
-    return f"""<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>وضعیت سرویس — {data['label']}</title>
-<style>
-  :root {{ --bg:#0f1115; --text:#f2f2f2; --hint:#8a8f98; --accent:#6c5ce7; --card:#1a1d24; }}
-  * {{ box-sizing:border-box; }}
-  body {{ margin:0; padding:20px; background:var(--bg); color:var(--text);
-         font-family:-apple-system,"Segoe UI",Tahoma,sans-serif; max-width:420px; margin:0 auto; }}
-  .title {{ font-size:20px; font-weight:700; margin:16px 0 4px; }}
-  .subtitle {{ color:var(--hint); font-size:13px; margin-bottom:20px; }}
-  .card {{ background:var(--card); border-radius:16px; padding:20px; margin-bottom:14px;
-          box-shadow:0 2px 10px rgba(0,0,0,.25); }}
-  .ring-wrap {{ display:flex; justify-content:center; margin:10px 0 20px; }}
-  svg {{ transform:rotate(-90deg); }}
-  .ring-bg {{ fill:none; stroke:rgba(255,255,255,.08); stroke-width:12; }}
-  .ring-fg {{ fill:none; stroke:var(--accent); stroke-width:12; stroke-linecap:round; }}
-  .ring-center {{ text-anchor:middle; }}
-  .ring-percent {{ font-size:26px; font-weight:800; fill:var(--text); transform:rotate(90deg); }}
-  .row {{ display:flex; justify-content:space-between; padding:10px 0;
-         border-bottom:1px solid rgba(255,255,255,.06); font-size:14px; }}
-  .row:last-child {{ border-bottom:none; }}
-  .row .label {{ color:var(--hint); }}
-  .row .value {{ font-weight:600; }}
-  .badge {{ display:inline-block; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:700; }}
-  .badge.ok {{ background:rgba(46,204,113,.15); color:#2ecc71; }}
-  .badge.warn {{ background:rgba(231,76,60,.15); color:#e74c3c; }}
-  .days-big {{ font-size:40px; font-weight:800; text-align:center; margin:6px 0 2px; }}
-  .days-label {{ text-align:center; color:var(--hint); font-size:13px; margin-bottom:10px; }}
-  .hint-box {{ font-size:12px; color:var(--hint); text-align:center; margin-top:10px; line-height:1.8; }}
-</style>
-</head>
-<body>
-  <div class="title">{data['label']}</div>
-  <div class="subtitle">{status_label}</div>
-
-  <div class="card">
-    <div class="ring-wrap">
-      <svg width="140" height="140" viewBox="0 0 140 140">
-        <circle class="ring-bg" cx="70" cy="70" r="{r}"></circle>
-        <circle class="ring-fg" cx="70" cy="70" r="{r}"
-          stroke-dasharray="{circumf:.2f}" stroke-dashoffset="{offset:.2f}"></circle>
-        <text x="70" y="70" class="ring-center ring-percent">{'∞' if unlimited else f'{percent}%'}</text>
-      </svg>
-    </div>
-    <div class="row"><span class="label">حجم مصرف‌شده</span><span class="value">{data['used_fmt']}</span></div>
-    <div class="row"><span class="label">حجم باقی‌مانده</span><span class="value">{data['remaining_fmt']}</span></div>
-    <div class="row"><span class="label">سقف مصرف</span><span class="value">{data['limit_fmt']}</span></div>
-  </div>
-
-  <div class="card">
-    <div class="days-big">{days_html}</div>
-    <div class="days-label">روز تا پایان اعتبار</div>
-    <div class="row"><span class="label">وضعیت</span><span class="badge {badge_class}">{badge_text}</span></div>
-    <div class="row"><span class="label">تعداد کاربر مجاز</span><span class="value">{data['ip_limit'] or 'نامحدود'}</span></div>
-    <div class="row"><span class="label">کاربران متصل هم‌اکنون</span><span class="value">{data['connected_ips']}</span></div>
-  </div>
-
-  <div class="hint-box">این لینک هم صفحه‌ی وضعیت و هم کانفیگ اتصالته؛<br>همینو مستقیم توی کلاینت VPN وارد کن.</div>
-</body>
-</html>"""
-
-
 @app.get("/sub/{uuid}")
 async def subscription_single(uuid: str, request: Request):
     import base64
@@ -536,10 +457,6 @@ async def subscription_single(uuid: str, request: Request):
     if not link or not is_link_allowed(link):
         raise HTTPException(status_code=404, detail="not found or inactive")
     host = get_host(request)
-
-    if _is_browser_request(request):
-        return HTMLResponse(content=_status_page_html(uuid, link, host))
-
     vless = vless_link_for_link(link, uuid, host)
     content = base64.b64encode(vless.encode()).decode()
     return Response(content=content, media_type="text/plain",
@@ -563,7 +480,7 @@ async def subscription_all(request: Request, _=Depends(require_auth)):
 # ══════════════════════════════════════════════════════════════════════════════
 
 @app.post("/api/subs")
-async def create_sub(request: Request, _=Depends(require_auth)):
+async def create_sub(request: Request, _=Depends(require_session_or_bot_key)):
     body = await request.json()
     name = (body.get("name") or "گروه جدید").strip()[:60]
     desc = (body.get("desc") or "").strip()[:200]
@@ -582,11 +499,14 @@ async def create_sub(request: Request, _=Depends(require_auth)):
     asyncio.create_task(save_state())
     log_activity("sub", f"گروه «{name}» ساخته شد", "ok")
     host = get_host(request)
+    public_url = f"https://{host}/p/{uuid_key}"
     return {
         "sub_id": sub_id,
+        "id": sub_id,
         **SUBS[sub_id],
-        "public_url": f"https://{host}/p/{uuid_key}",
+        "public_url": public_url,
         "sub_url": f"https://{host}/sub-group/{uuid_key}",
+        "url": public_url,
     }
 
 @app.get("/api/subs")
@@ -651,9 +571,10 @@ async def delete_sub(sub_id: str, _=Depends(require_auth)):
     return {"ok": True, "deleted": sub_id}
 
 @app.post("/api/subs/{sub_id}/links")
-async def assign_link_to_sub(sub_id: str, request: Request, _=Depends(require_auth)):
+async def assign_link_to_sub(sub_id: str, request: Request, _=Depends(require_session_or_bot_key)):
     body = await request.json()
-    link_id = str(body.get("link_id", ""))
+    # ربات Node.js فیلد "uuid" می‌فرسته؛ پنل وب فیلد "link_id" رو می‌فرسته — هر دو پشتیبانی می‌شه.
+    link_id = str(body.get("link_id") or body.get("uuid") or "")
     action = str(body.get("action", "add"))
     async with SUBS_LOCK:
         if sub_id not in SUBS:
@@ -1114,116 +1035,95 @@ async def delete_link(uid: str, _=Depends(require_auth)):
     return {"ok": True, "deleted": uid}
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Bot API — endpoint های مخصوص ربات تلگرام (احراز هویت با X-API-Key، نه کوکی)
+# BOT API — برای ربات‌های خارجی (مثلاً ربات تلگرام Node.js) با احراز هویت X-API-Key
+# جدا از پنل وب و سیستم سشن؛ فقط این مسیرها با کلید API کار می‌کنن.
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _link_status_payload(uid: str, link: dict, host: str) -> dict:
-    limit_bytes = link.get("limit_bytes", 0)
-    used_bytes = link.get("used_bytes", 0)
-    expires_at = link.get("expires_at")
-    days_left = None
-    if expires_at:
-        try:
-            delta = datetime.fromisoformat(expires_at) - datetime.now()
-            days_left = max(0, delta.days + (1 if delta.seconds > 0 else 0))
-        except Exception:
-            days_left = None
-    percent_used = round((used_bytes / limit_bytes) * 100, 1) if limit_bytes > 0 else None
-    return {
-        "uuid": uid,
-        "label": link.get("label"),
-        "active": link.get("active", True),
-        "expired": is_link_expired(link),
-        "allowed": is_link_allowed(link),
-        "limit_bytes": limit_bytes,
-        "limit_fmt": fmt_bytes(limit_bytes) if limit_bytes > 0 else "نامحدود",
-        "used_bytes": used_bytes,
-        "used_fmt": fmt_bytes(used_bytes),
-        "remaining_bytes": max(0, limit_bytes - used_bytes) if limit_bytes > 0 else None,
-        "remaining_fmt": fmt_bytes(max(0, limit_bytes - used_bytes)) if limit_bytes > 0 else "نامحدود",
-        "percent_used": percent_used,
-        "expires_at": expires_at,
-        "days_left": days_left,
-        "ip_limit": link.get("ip_limit", 0),
-        "connected_ips": len(unique_ips_for_uuid(uid)),
-        "vless_link": vless_link_for_link(link, uid, host),
-        "sub_url": f"https://{host}/sub/{uid}",
-    }
-
 @app.post("/api/bot/configs")
-async def bot_create_config(request: Request, _=Depends(require_bot_auth)):
-    """
-    ساخت یک کانفیگ جدید برای یک سفارش ربات.
-    ورودی: {"label": "ممد", "gb": 5, "days": 30, "ip_limit": 2}
-    """
-    body = await request.json()
-    label = (body.get("label") or "کاربر ربات").strip()[:60]
-    gb = float(body.get("gb") or 0)
-    limit_bytes = 0 if gb <= 0 else parse_size_to_bytes(gb, "GB")
-    days = int(body.get("days") or 0)
-    expires_at = (datetime.now() + timedelta(days=days)).isoformat() if days > 0 else None
+async def bot_create_config(request: Request, _=Depends(require_bot_api_key)):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    label = str(body.get("label") or "کانفیگ ربات").strip()[:60] or "کانفیگ ربات"
+    try:
+        gb = float(body.get("gb") or 0)
+    except (TypeError, ValueError):
+        gb = 0
+    try:
+        days = int(body.get("days") or 0)
+    except (TypeError, ValueError):
+        days = 0
     try:
         ip_limit = int(body.get("ip_limit") or 0)
     except (TypeError, ValueError):
         ip_limit = 0
 
+    limit_bytes = 0 if gb <= 0 else parse_size_to_bytes(gb, "GB")
+    expires_at = (datetime.now() + timedelta(days=days)).isoformat() if days > 0 else None
+
     uid, link = await make_link(
         label=label,
         limit_bytes=limit_bytes,
         expires_at=expires_at,
-        note="ساخته‌شده توسط ربات تلگرام",
-        ip_limit=ip_limit,
+        ip_limit=max(0, ip_limit),
+        note="ساخته‌شده توسط ربات از طریق Bot API",
     )
-    host = get_host()
-    return _link_status_payload(uid, link, host)
+    host = get_host(request)
+    return bot_config_view(uid, link, host)
 
 @app.get("/api/bot/configs/{uid}")
-async def bot_get_config(uid: str, _=Depends(require_bot_auth)):
-    """وضعیت یک کانفیگ: روز باقی‌مانده، حجم مصرف‌شده/باقی‌مانده و ..."""
+async def bot_get_config(uid: str, request: Request, _=Depends(require_bot_api_key)):
     async with LINKS_LOCK:
         link = LINKS.get(uid)
     if not link:
         raise HTTPException(status_code=404, detail="config not found")
-    return _link_status_payload(uid, link, get_host())
+    host = get_host(request)
+    return bot_config_view(uid, link, host)
 
 @app.post("/api/bot/configs/{uid}/renew")
-async def bot_renew_config(uid: str, request: Request, _=Depends(require_bot_auth)):
-    """
-    تمدید/شارژ مجدد یک کانفیگ (برای خرید تمدید یا آپگرید).
-    ورودی: {"gb": 5, "days": 30, "reset_usage": true}
-    اگر gb/days ندی، همون مقدار قبلی دست نمی‌خوره؛ روزها از *امروز* اضافه می‌شن.
-    """
-    body = await request.json()
+async def bot_renew_config(uid: str, request: Request, _=Depends(require_bot_api_key)):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
     async with LINKS_LOCK:
-        link = LINKS.get(uid)
-        if not link:
+        if uid not in LINKS:
             raise HTTPException(status_code=404, detail="config not found")
-        if "gb" in body:
-            gb = float(body.get("gb") or 0)
-            link["limit_bytes"] = 0 if gb <= 0 else parse_size_to_bytes(gb, "GB")
-        if "days" in body:
-            days = int(body.get("days") or 0)
+        link = LINKS[uid]
+
+        if "days" in body and body["days"] is not None:
+            try:
+                days = int(body["days"])
+            except (TypeError, ValueError):
+                days = 0
             link["expires_at"] = (datetime.now() + timedelta(days=days)).isoformat() if days > 0 else None
-        if body.get("reset_usage"):
+
+        if "gb" in body and body["gb"] is not None:
+            try:
+                gb = float(body["gb"])
+            except (TypeError, ValueError):
+                gb = 0
+            link["limit_bytes"] = 0 if gb <= 0 else parse_size_to_bytes(gb, "GB")
+
+        if bool(body.get("reset_usage", True)):
             link["used_bytes"] = 0
+
         link["active"] = True
-        label = link.get("label")
+        label = link["label"]
+
     asyncio.create_task(save_state())
     log_activity("link", f"کانفیگ «{label}» توسط ربات تمدید شد", "ok")
-    return _link_status_payload(uid, LINKS[uid], get_host())
+    host = get_host(request)
+    return bot_config_view(uid, LINKS[uid], host)
 
 @app.post("/api/bot/configs/{uid}/disable")
-async def bot_disable_config(uid: str, _=Depends(require_bot_auth)):
-    """غیرفعال کردن یک کانفیگ (مثلاً بعد از پایان اعتبار یا لغو سرویس)."""
-    async with LINKS_LOCK:
-        link = LINKS.get(uid)
-        if not link:
-            raise HTTPException(status_code=404, detail="config not found")
-        link["active"] = False
-        label = link.get("label")
-    asyncio.create_task(save_state())
-    log_activity("link", f"کانفیگ «{label}» توسط ربات غیرفعال شد", "warn")
-    return {"ok": True}
+async def bot_disable_config(uid: str, _=Depends(require_bot_api_key)):
+    link = await set_link_active(uid, False)
+    if not link:
+        raise HTTPException(status_code=404, detail="config not found")
+    return {"ok": True, "uuid": uid, "active": link["active"]}
 
 # ══════════════════════════════════════════════════════════════════════════════
 # VLESS Relay — جدا شده به relay_vless.py (دست نخورده)
