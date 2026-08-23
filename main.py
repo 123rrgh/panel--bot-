@@ -223,6 +223,32 @@ def bot_config_view(uid: str, link: dict, host: str) -> dict:
         "ip_limit": link.get("ip_limit", 0),
     }
 
+# ── تشخیص مرورگر در برابر اپ VPN، برای لینک‌های /sub/{uid} و /sub-group/{uuid_key} ──
+# اپ‌های VPN معمولاً نام خودشون رو توی User-Agent می‌فرستن؛ مرورگرها معمولاً یکی از
+# توکن‌های شناخته‌شده‌ی زیر رو دارن. اگه هیچ‌کدوم واضح نبود (خالی، یا نامشخص)، فرض
+# می‌کنیم اپ VPNه تا سازگاری با ساب‌لینک‌های قبلاً پخش‌شده خراب نشه.
+_VPN_CLIENT_UA_MARKERS = (
+    "v2ray", "v2rayng", "v2rayn", "clash", "shadowrocket", "quantumult",
+    "surge", "stash", "nekobox", "nekoray", "hiddify", "streisand",
+    "sing-box", "singbox", "loon", "karing", "matsuri", "husi",
+    "flclash", "kitsunebi", "pharos", "sgtunnel", "leaf", "wireguard",
+    "okhttp", "shadowsocks", "outline", "netch", "furious",
+)
+_BROWSER_UA_MARKERS = ("mozilla", "chrome", "safari", "firefox", "edg/", "edge", "opr/", "trident")
+
+def _wants_browser_page(request: Request) -> bool:
+    q = request.query_params
+    if q.get("raw") == "1" or q.get("fmt") == "raw":
+        return False
+    if q.get("fmt") == "page" or q.get("view") == "1":
+        return True
+    ua = (request.headers.get("user-agent") or "").lower()
+    if not ua:
+        return False
+    if any(m in ua for m in _VPN_CLIENT_UA_MARKERS):
+        return False
+    return any(m in ua for m in _BROWSER_UA_MARKERS)
+
 # ── Startup / Shutdown ────────────────────────────────────────────────────────
 @app.on_event("startup")
 async def startup():
@@ -454,6 +480,12 @@ async def subscription_single(uuid: str, request: Request):
     import base64
     async with LINKS_LOCK:
         link = LINKS.get(uuid)
+
+    if _wants_browser_page(request):
+        from pages import get_link_status_page_html
+        status = 200 if link else 404
+        return HTMLResponse(content=get_link_status_page_html(uuid), status_code=status)
+
     if not link or not is_link_allowed(link):
         raise HTTPException(status_code=404, detail="not found or inactive")
     host = get_host(request)
@@ -461,6 +493,32 @@ async def subscription_single(uuid: str, request: Request):
     content = base64.b64encode(vless.encode()).decode()
     return Response(content=content, media_type="text/plain",
                     headers={"profile-title": quote(link["label"]), "support-url": "https://t.me/Farajian2004f"})
+
+@app.get("/api/public/link/{uuid}")
+async def public_link_data(uuid: str, request: Request):
+    async with LINKS_LOCK:
+        link = LINKS.get(uuid)
+    if not link:
+        raise HTTPException(status_code=404, detail="not found")
+    host = get_host(request)
+    conn_count = sum(1 for c in connections.values() if c.get("uuid") == uuid)
+    return {
+        "uuid": uuid,
+        "label": link.get("label", ""),
+        "active": is_link_allowed(link),
+        "protocol": link.get("protocol", DEFAULT_PROTOCOL),
+        "used_bytes": link.get("used_bytes", 0),
+        "used_fmt": fmt_bytes(link.get("used_bytes", 0)),
+        "limit_bytes": link.get("limit_bytes", 0),
+        "limit_fmt": "∞" if link.get("limit_bytes", 0) == 0 else fmt_bytes(link["limit_bytes"]),
+        "expires_at": link.get("expires_at"),
+        "created_at": link.get("created_at"),
+        "vless_link": vless_link_for_link(link, uuid, host),
+        "sub_url": f"https://{host}/sub/{uuid}",
+        "connections": conn_count,
+        "ip_limit": link.get("ip_limit", 0),
+        "speed_limit_bytes": link.get("speed_limit_bytes", 0),
+    }
 
 @app.get("/sub-all")
 async def subscription_all(request: Request, _=Depends(require_auth)):

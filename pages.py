@@ -2402,3 +2402,303 @@ async function init(){{
 init();
 </script>
 </body></html>"""
+
+def get_link_status_page_html(uid: str) -> str:
+    """صفحه‌ی وضعیت یک کانفیگ تکی — همون /sub/{uid} وقتی توی مرورگر باز بشه (نه توی اپ VPN)."""
+    return f"""<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>X4G Config</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+*{{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}}
+:root{{
+  --bg:#060a14;--bg2:#0a1020;--bg3:#0d1428;
+  --card:#0c1326;--card-b:rgba(96,148,246,0.12);--card-bh:rgba(96,148,246,0.28);
+  --accent:#3B7CF6;--accent2:#6EA3FF;--accent-d:rgba(59,124,246,0.1);
+  --green:#1FB87E;--green-bg:rgba(31,184,126,0.1);--green-t:#3FD79C;
+  --red:#EF4444;--red-bg:rgba(239,68,68,0.1);--red-t:#FB8585;
+  --amber:#F2A33D;--amber-bg:rgba(242,163,61,0.1);--amber-t:#F9C988;
+  --purple:#9D7BF0;--purple-bg:rgba(157,123,240,0.1);--purple-t:#BCA4F7;
+  --t1:#EFF4FF;--t2:#8AA0C4;--t3:#48577A;
+  --radius:18px;--shadow:0 12px 40px rgba(0,0,0,0.45);
+  --serif:'Vazirmatn',sans-serif;
+}}
+[data-theme="light"]{{
+  --bg:#F0F3FA;--bg2:#E5ECF8;--bg3:#D9E3F4;
+  --card:#FFFFFF;--card-b:rgba(59,124,246,0.14);--card-bh:rgba(59,124,246,0.32);
+  --accent:#2E63D6;--accent2:#1E4CB8;--accent-d:rgba(46,99,214,0.08);
+  --green:#0E9A6A;--green-bg:rgba(14,154,106,0.08);--green-t:#0A7553;
+  --red:#DC2626;--red-bg:rgba(220,38,38,0.08);--red-t:#A51E1E;
+  --amber:#C97A12;--amber-bg:rgba(201,122,18,0.08);--amber-t:#8F5A0C;
+  --purple:#7350D6;--purple-bg:rgba(115,80,214,0.08);--purple-t:#5A3CAD;
+  --t1:#101A30;--t2:#48577A;--t3:#8694B0;
+  --shadow:0 12px 36px rgba(20,40,90,0.12);
+}}
+html,body{{min-height:100%;background:var(--bg);font-family:var(--serif);color:var(--t1);font-size:14px;transition:background .35s,color .35s}}
+.bg-fx{{position:fixed;inset:0;background:radial-gradient(ellipse 70% 45% at 50% -8%,rgba(59,124,246,0.13),transparent 62%),var(--bg);z-index:0;pointer-events:none;transition:background .35s}}
+.grid-fx{{position:fixed;inset:0;background-image:linear-gradient(rgba(96,148,246,0.025) 1px,transparent 1px),linear-gradient(90deg,rgba(96,148,246,0.025) 1px,transparent 1px);background-size:46px 46px;z-index:0;pointer-events:none}}
+.wrap{{position:relative;z-index:10;max-width:640px;margin:0 auto;padding:24px 16px 64px}}
+.top{{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px;gap:10px}}
+.brand{{display:flex;align-items:center;gap:11px;min-width:0}}
+.brand-img{{width:40px;height:40px;border-radius:50%;overflow:hidden;border:1px solid var(--card-b);box-shadow:0 0 14px rgba(139,92,246,.3),0 0 8px rgba(59,130,246,.25);flex-shrink:0}}
+.brand-img img{{width:100%;height:100%;object-fit:cover}}
+.brand-name{{font-size:14.5px;font-weight:800;color:var(--t1);letter-spacing:-.01em}}
+.brand-sub{{font-size:9.5px;color:var(--t3);font-weight:500}}
+.top-actions{{display:flex;align-items:center;gap:6px;flex-shrink:0}}
+.icon-btn{{width:36px;height:36px;border-radius:11px;background:var(--card);border:1px solid var(--card-b);color:var(--t2);display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;transition:.18s}}
+.icon-btn:hover{{background:var(--accent-d);color:var(--accent2);border-color:var(--card-bh)}}
+
+.sub-info{{background:var(--card);border:1px solid var(--card-b);border-radius:22px;padding:26px 24px 24px;margin-bottom:16px;box-shadow:var(--shadow);position:relative;overflow:hidden}}
+.sub-info::before{{content:'';position:absolute;top:0;right:0;width:180px;height:180px;background:radial-gradient(circle at top right,rgba(59,124,246,.12),transparent 70%);pointer-events:none}}
+.sub-eyebrow{{font-size:10px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.12em;margin-bottom:9px;display:flex;align-items:center;gap:6px}}
+.sub-eyebrow i{{font-size:13px}}
+.sub-name{{font-size:24px;font-weight:800;color:var(--t1);margin-bottom:10px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;flex-wrap:wrap}}
+.cfg-status{{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:5px 12px;border-radius:20px;white-space:nowrap}}
+.cfg-status.ok{{background:var(--green-bg);color:var(--green-t)}}
+.cfg-status.no{{background:var(--red-bg);color:var(--red-t)}}
+.proto-chip{{font-size:10px;padding:4px 10px;border-radius:8px;font-weight:800;letter-spacing:.02em}}
+.pc-ws{{background:var(--accent-d);color:var(--accent2)}}
+.pc-xhttp{{background:var(--purple-bg);color:var(--purple-t)}}
+.pc-ultra{{background:var(--green-bg);color:var(--green-t)}}
+.sub-meta-row{{font-size:11px;color:var(--t3);margin-bottom:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}}
+.sub-meta-row span{{display:flex;align-items:center;gap:5px}}
+
+.usage-block{{margin-bottom:6px}}
+.ubar{{height:9px;border-radius:6px;background:rgba(96,148,246,0.1);overflow:hidden;margin-bottom:8px}}
+.ubar-f{{height:100%;border-radius:6px;transition:width .5s ease}}
+.utxt{{font-size:11.5px;color:var(--t2);display:flex;justify-content:space-between;font-weight:600}}
+
+.stats-bar{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}}
+.stat-card{{background:var(--card);border:1px solid var(--card-b);border-radius:16px;padding:16px 15px;transition:.2s}}
+.stat-card:hover{{border-color:var(--card-bh);transform:translateY(-1px)}}
+.stat-label{{font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:7px}}
+.stat-val{{font-size:18px;font-weight:800;color:var(--t1);line-height:1;letter-spacing:-.01em}}
+.stat-sub{{font-size:9.5px;color:var(--t3);margin-top:6px}}
+
+.cfg-title{{font-size:12px;font-weight:800;color:var(--t2);margin-bottom:13px;display:flex;align-items:center;gap:6px;text-transform:uppercase;letter-spacing:.07em}}
+.cfg-title i{{color:var(--accent);font-size:15px}}
+
+.cfg-card{{background:var(--card);border:1px solid var(--card-b);border-radius:18px;transition:all .2s;position:relative;overflow:hidden;margin-bottom:16px}}
+.cfg-bottom{{padding:18px 19px 19px}}
+.cfg-link-toggle{{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;background:transparent;border:1px dashed var(--card-b);border-radius:11px;padding:12px 14px;cursor:pointer;font-family:inherit;color:var(--t2);font-size:12px;font-weight:600;transition:.15s}}
+.cfg-link-toggle:hover{{border-color:var(--card-bh);color:var(--t1)}}
+.cfg-link-toggle i.ti-chevron-down{{transition:transform .2s}}
+.cfg-link-toggle.open i.ti-chevron-down{{transform:rotate(180deg)}}
+.ltl{{display:flex;align-items:center;gap:7px}}
+.cfg-vless-wrap{{max-height:0;overflow:hidden;transition:max-height .25s ease}}
+.cfg-vless-wrap.open{{max-height:200px;margin-top:10px}}
+.cfg-vless-inner{{background:rgba(0,0,0,.22);border-radius:11px;padding:12px 13px}}
+[data-theme="light"] .cfg-vless-inner{{background:rgba(46,99,214,.05)}}
+.cfg-vless{{font-family:ui-monospace,monospace;font-size:10.5px;color:var(--t2);word-break:break-all;line-height:1.7;max-height:110px;overflow-y:auto}}
+.cfg-actions{{display:flex;gap:9px;margin-top:13px;flex-wrap:wrap}}
+.btn{{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:11px;border:none;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:.15s}}
+.btn-p{{background:var(--accent);color:#fff}}
+.btn-p:hover{{background:var(--accent2)}}
+.btn-g{{background:var(--green-bg);color:var(--green-t)}}
+.btn-g:hover{{background:rgba(31,184,126,.22)}}
+.btn-pur{{background:var(--purple-bg);color:var(--purple-t)}}
+.btn-pur:hover{{background:rgba(157,123,240,.22)}}
+.conn-chip{{display:inline-flex;align-items:center;gap:4px;font-size:10px;padding:4px 10px;border-radius:20px;background:var(--green-bg);color:var(--green-t);font-weight:700}}
+.dot{{width:5px;height:5px;border-radius:50%;background:var(--green);display:inline-block;animation:pulse 2s infinite}}
+@keyframes pulse{{0%,100%{{opacity:1}}50%{{opacity:.25}}}}
+
+.empty-state{{text-align:center;padding:80px 20px;color:var(--t3)}}
+.empty-state i{{font-size:38px;display:block;margin-bottom:14px}}
+.empty-state.err{{color:var(--red-t)}}
+
+.toast{{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(40px);background:var(--card);border:1px solid var(--card-b);color:var(--t1);border-radius:12px;padding:10px 20px;font-size:12.5px;font-weight:600;opacity:0;transition:all .25s;z-index:999;pointer-events:none;display:flex;align-items:center;gap:7px;box-shadow:var(--shadow);white-space:nowrap}}
+.toast.show{{opacity:1;transform:translateX(-50%) translateY(0)}}
+.toast.ok{{border-color:rgba(31,184,126,.35);background:var(--green-bg);color:var(--green-t)}}
+
+.qr-modal{{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:600;align-items:center;justify-content:center;backdrop-filter:blur(6px);padding:20px}}
+.qr-modal.open{{display:flex}}
+.qr-box{{background:var(--card);border:1px solid var(--card-b);border-radius:22px;padding:26px;text-align:center;max-width:340px;width:100%;box-shadow:var(--shadow)}}
+.qr-title{{font-size:13.5px;font-weight:800;margin-bottom:16px;color:var(--t1)}}
+.qr-img{{border-radius:14px;overflow:hidden;margin-bottom:15px}}
+.qr-img img{{width:100%;display:block;background:#fff;padding:10px;border-radius:14px}}
+
+.footer{{text-align:center;padding-top:28px;font-size:10.5px;color:var(--t3)}}
+.footer a{{color:var(--accent2);font-weight:700}}
+
+@media(max-width:520px){{
+  .stats-bar{{grid-template-columns:1fr 1fr}}
+  .stats-bar .stat-card:nth-child(3){{grid-column:1/-1}}
+  .sub-name{{font-size:19px}}
+  .wrap{{padding:16px 12px 50px}}
+}}
+@keyframes spin{{to{{transform:rotate(360deg)}}}}
+</style>
+</head>
+<body>
+<div class="bg-fx"></div><div class="grid-fx"></div>
+<div class="toast" id="toast"></div>
+<div class="qr-modal" id="qr-modal" onclick="this.classList.remove('open')">
+  <div class="qr-box" onclick="event.stopPropagation()">
+    <div class="qr-title" id="qr-label">QR Code</div>
+    <div class="qr-img"><img id="qr-img" src="" alt="QR"></div>
+    <button class="btn btn-g" style="width:100%;justify-content:center" onclick="document.getElementById('qr-modal').classList.remove('open')"><i class="ti ti-x"></i> بستن</button>
+  </div>
+</div>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <div class="brand-img"><img src="data:image/png;base64,{LOGO_B64}" alt="X4G"></div>
+      <div><div class="brand-name">X4G</div><div class="brand-sub">وضعیت کانفیگ</div></div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="theme-toggle" onclick="toggleTheme()" title="تغییر تم"><i class="ti ti-sun" id="theme-icon"></i></button>
+    </div>
+  </div>
+  <div id="root">
+    <div class="empty-state"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i>در حال بارگذاری...</div>
+  </div>
+  <div class="footer">پشتیبانی: <a href="https://t.me/Farajian2004f" target="_blank">@Farajian2004f</a> · X4G v9.5</div>
+</div>
+<script>
+const UID='{uid}';
+
+let isDark=localStorage.getItem('x4g-pub-theme')!=='light';
+function applyTheme(dark){{
+  document.documentElement.setAttribute('data-theme',dark?'dark':'light');
+  document.getElementById('theme-icon').className='ti '+(dark?'ti-sun':'ti-moon');
+}}
+function toggleTheme(){{isDark=!isDark;localStorage.setItem('x4g-pub-theme',isDark?'dark':'light');applyTheme(isDark)}}
+applyTheme(isDark);
+
+function toast(msg,type=''){{
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.className='toast show'+(type?' '+type:'');
+  setTimeout(()=>t.classList.remove('show'),2400);
+}}
+function esc(s){{return String(s||'').replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]))}}
+function toFa(n){{return String(n).replace(/\\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d])}}
+function protoChip(p){{
+  if(p==='xhttp-stream-one')return '<span class="proto-chip pc-ultra"><i class="ti ti-bolt"></i> XHTTP ULTRA</span>';
+  if(p&&p.startsWith('xhttp'))return '<span class="proto-chip pc-xhttp">'+esc(p)+'</span>';
+  return '<span class="proto-chip pc-ws">VLESS · WS</span>';
+}}
+function daysLeft(iso){{
+  if(!iso) return null;
+  const diff = new Date(iso) - new Date();
+  return Math.ceil(diff / 86400000);
+}}
+
+function showQR(label,link){{
+  document.getElementById('qr-label').textContent=label;
+  document.getElementById('qr-img').src='https://api.qrserver.com/v1/create-qr-code/?size=260x260&data='+encodeURIComponent(link);
+  document.getElementById('qr-modal').classList.add('open');
+}}
+
+function toggleLink(){{
+  const wrap=document.getElementById('vw-0');
+  const btn=document.getElementById('vt-0');
+  const open=wrap.classList.toggle('open');
+  btn.classList.toggle('open',open);
+  btn.querySelector('.ltl span').textContent = open ? 'پنهان کردن لینک' : 'نمایش لینک کانفیگ';
+}}
+
+async function loadData(){{
+  const r=await fetch('/api/public/link/'+UID);
+  if(!r.ok) throw new Error('not found');
+  return r.json();
+}}
+
+function renderNotFound(){{
+  document.getElementById('root').innerHTML =
+    '<div class="empty-state err"><i class="ti ti-alert-circle"></i>این کانفیگ پیدا نشد یا حذف شده.</div>';
+}}
+
+function renderContent(l){{
+  window._x4gVless = l.vless_link;
+  window._x4gSub   = l.sub_url;
+  window._x4gLabel = l.label;
+
+  const pct = l.limit_bytes === 0 ? 0 : Math.min(100, l.used_bytes / l.limit_bytes * 100);
+  const bc  = pct > 90 ? 'var(--red)' : pct > 70 ? 'var(--amber)' : 'var(--green)';
+  const lim = l.limit_bytes === 0 ? '∞' : l.limit_fmt;
+  const dl  = daysLeft(l.expires_at);
+  let expTxt = 'بدون انقضا';
+  if (dl !== null) expTxt = dl > 0 ? `${{toFa(dl)}} روز باقی‌مانده` : 'منقضی شده';
+
+  document.getElementById('root').innerHTML=`
+    <div class="sub-info">
+      <div class="sub-eyebrow"><i class="ti ti-router"></i> کانفیگ VPN</div>
+      <div class="sub-name">${{esc(l.label)}} <span class="cfg-status ${{l.active ? 'ok' : 'no'}}">${{l.active ? '<i class="ti ti-circle-check"></i> فعال' : '<i class="ti ti-circle-x"></i> غیرفعال'}}</span></div>
+      <div class="sub-meta-row">
+        ${{protoChip(l.protocol)}}
+        <span><i class="ti ti-calendar-time"></i> ${{expTxt}}</span>
+        ${{l.connections > 0 ? `<span class="conn-chip"><span class="dot"></span> ${{toFa(l.connections)}} اتصال زنده</span>` : ''}}
+      </div>
+      <div class="usage-block">
+        <div class="ubar"><div class="ubar-f" style="width:${{pct}}%;background:${{bc}}"></div></div>
+        <div class="utxt"><span>${{esc(l.used_fmt)}} مصرف شده</span><span>سهمیه: ${{esc(lim)}}</span></div>
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-label">مصرف شده</div>
+        <div class="stat-val" style="font-size:15px">${{esc(l.used_fmt)}}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">سهمیه کل</div>
+        <div class="stat-val" style="font-size:15px">${{esc(lim)}}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">اتصالات زنده</div>
+        <div class="stat-val">${{toFa(l.connections)}}</div>
+      </div>
+    </div>
+
+    <div class="cfg-title"><i class="ti ti-link"></i> لینک اتصال</div>
+    <div class="cfg-card">
+      <div class="cfg-bottom">
+        <button class="cfg-link-toggle" id="vt-0" onclick="toggleLink()">
+          <span class="ltl"><i class="ti ti-eye"></i> <span>نمایش لینک کانفیگ</span></span>
+          <i class="ti ti-chevron-down"></i>
+        </button>
+        <div class="cfg-vless-wrap" id="vw-0">
+          <div class="cfg-vless-inner">
+            <div class="cfg-vless">${{esc(l.vless_link)}}</div>
+          </div>
+        </div>
+        <div class="cfg-actions">
+          <button class="btn btn-p" onclick="navigator.clipboard.writeText(window._x4gVless).then(()=>toast('لینک کانفیگ کپی شد ✓','ok'))">
+            <i class="ti ti-copy"></i> کپی لینک کانفیگ
+          </button>
+          <button class="btn btn-g" onclick="showQR(window._x4gLabel, window._x4gVless)">
+            <i class="ti ti-qrcode"></i> QR
+          </button>
+          <button class="btn btn-pur" onclick="navigator.clipboard.writeText(window._x4gSub).then(()=>toast('لینک ساب کپی شد ✓','ok'))">
+            <i class="ti ti-link"></i> کپی لینک ساب
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  setTimeout(() => autoRefresh(), 20000);
+}}
+
+async function autoRefresh(){{
+  try{{
+    const l = await loadData();
+    renderContent(l);
+  }}catch(e){{}}
+}}
+
+async function init(){{
+  try{{
+    const l = await loadData();
+    renderContent(l);
+  }}catch(e){{
+    renderNotFound();
+  }}
+}}
+
+init();
+</script>
+</body></html>"""
